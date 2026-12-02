@@ -2,6 +2,7 @@ module App
 
 open System
 open System.Globalization
+open System.Text.RegularExpressions
 open System.Threading.Tasks
 open Giraffe
 open Giraffe.ViewEngine
@@ -52,41 +53,89 @@ let private readForm (ctx: HttpContext) : Task<IFormCollection> =
             return FormCollection.Empty :> IFormCollection
     }
 
+/// Several HTML fragments in one answer (htmx swaps the ones marked hx-swap-oob separately).
+let private fragments (nodes: XmlNode list) : HttpHandler =
+    htmlString (RenderView.AsString.htmlNodes nodes)
+
 /// <input type="date"> posts yyyy-MM-dd.
 let private parseDue (text: string) : Result<DateTime, string> =
-    match DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None) with
-    | true, date -> Ok date
-    | _ -> Error "Due date is required"
+    if String.IsNullOrWhiteSpace text then
+        Error "Due date is required"
+    else
+        match DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None) with
+        | true, date -> Ok date
+        | _ -> Error "Enter a valid date"
+
+let private errorOf (result: Result<'a, string>) : string option =
+    match result with
+    | Ok _ -> None
+    | Error message -> Some message
+
+/// Validates the submitted title and due date together. On failure returns what the
+/// user typed plus a message per bad field, so the form can be shown again.
+let private validateForm (form: IFormCollection) : Result<string * DateTime, Views.FormValues * Views.FormErrors> =
+    let titleText = form["title"].ToString()
+    let dueText = form["due"].ToString()
+
+    match validateTitle titleText, parseDue dueText with
+    | Ok title, Ok due -> Ok(title, due)
+    | titleResult, dueResult ->
+        Error(
+            { Views.TitleText = titleText; Views.DueText = dueText },
+            { Views.TitleError = errorOf titleResult; Views.DueError = errorOf dueResult }
+        )
+
+/// The `scope` query value names the form a field belongs to ("add" or "edit-5"); it
+/// ends up in element ids, so only letters, digits and dashes are accepted.
+let private fieldScope (ctx: HttpContext) : string =
+    match ctx.TryGetQueryStringValue "scope" with
+    | Some scope when Regex.IsMatch(scope, "^[A-Za-z0-9-]{1,40}$") -> scope
+    | _ -> "add"
 
 // ---- Handlers -----------------------------------------------------------
 
 let todosPage : HttpHandler =
     fun next ctx ->
         let todos = withDb ctx (fun conn -> TodoRepository.listAll conn |> orFail)
-        htmlView (Views.todosPage todos) next ctx
+        htmlView (Views.todosPage todos DateTime.Today) next ctx
 
-/// POST /todos: answers with the new row, or with a message for #add-error.
+/// POST /todos/validate/title: inline validation, answers with the title field.
+let validateTitleField : HttpHandler =
+    fun next ctx ->
+        task {
+            let! form = readForm ctx
+            let value = form["title"].ToString()
+            return! fragment (Views.titleField (fieldScope ctx) value (errorOf (validateTitle value))) next ctx
+        }
+
+/// POST /todos/validate/due: inline validation, answers with the due date field.
+let validateDueField : HttpHandler =
+    fun next ctx ->
+        task {
+            let! form = readForm ctx
+            let value = form["due"].ToString()
+            return! fragment (Views.dueField (fieldScope ctx) value (errorOf (parseDue value))) next ctx
+        }
+
+/// POST /todos: answers with the new row plus a fresh add form (empty title, date =
+/// today), or re-renders the add form with the typed values and the messages.
 let createTodo : HttpHandler =
     fun next ctx ->
         task {
             let! form = readForm ctx
 
-            // The title is checked first so its message wins when both are wrong.
-            let result =
-                match create (TodoId 0) (form["title"].ToString()) DateTime.MinValue, parseDue (form["due"].ToString()) with
-                | Error message, _
-                | _, Error message -> Error message
-                | Ok todo, Ok due -> Ok { todo with Due = due }
+            match validateForm form with
+            | Ok(title, due) ->
+                let stored =
+                    withDb ctx (fun conn ->
+                        TodoRepository.insert conn (create (TodoId 0) title due |> orFail))
 
-            match result with
-            | Ok todo ->
-                let stored = withDb ctx (fun conn -> TodoRepository.insert conn todo)
-                return! fragment (Views.todoRow stored None) next ctx
-            | Error message ->
+                return! fragments [ Views.todoRow stored None; Views.freshAddFormOob DateTime.Today ] next ctx
+            | Error(values, errors) ->
                 let refuse =
-                    setHttpHeader "HX-Retarget" "#add-error"
-                    >=> setHttpHeader "HX-Reswap" "innerHTML"
-                    >=> fragment (str message)
+                    setHttpHeader "HX-Retarget" "#add-form"
+                    >=> setHttpHeader "HX-Reswap" "outerHTML"
+                    >=> fragment (Views.addForm values errors)
 
                 return! refuse next ctx
         }
@@ -114,6 +163,50 @@ let private transition (change: IFormCollection -> Todo -> Result<Todo, string>)
             | Some(todo, error) -> return! fragment (Views.todoRow todo error) next ctx
         }
 
+/// Loads a todo and answers with the fragment `view` builds for it (404 if it is gone).
+let private withTodo (view: Todo -> XmlNode) (id: int) : HttpHandler =
+    fun next ctx ->
+        match withDb ctx (fun conn -> TodoRepository.tryGet conn (TodoId id) |> orFail) with
+        | None -> notFound next ctx
+        | Some todo -> fragment (view todo) next ctx
+
+/// GET /todos/{id}: the normal row (what the Cancel button of the edit form goes back to).
+let private showRow : int -> HttpHandler = withTodo (fun todo -> Views.todoRow todo None)
+
+/// GET /todos/{id}/edit: the row as an edit form. Asking the domain to "edit" the todo
+/// to its own values tells whether it may be edited, so the rule lives in one place.
+let private editRow : int -> HttpHandler =
+    withTodo (fun todo ->
+        match edit todo.Title todo.Due todo with
+        | Ok _ -> Views.todoEditRow todo (Views.editValues todo) Views.noErrors
+        | Error message -> Views.todoRow todo (Some message))
+
+/// PUT /todos/{id}: saves an edit. Bad input shows the edit form again with messages;
+/// a rule refusing the edit (e.g. a stale page of a finished todo) shows the row with the message.
+let private updateTodo (id: int) : HttpHandler =
+    fun next ctx ->
+        task {
+            let! form = readForm ctx
+
+            let node =
+                withDb ctx (fun conn ->
+                    match TodoRepository.tryGet conn (TodoId id) |> orFail with
+                    | None -> None
+                    | Some todo ->
+                        match validateForm form with
+                        | Error(values, errors) -> Some(Views.todoEditRow todo values errors)
+                        | Ok(title, due) ->
+                            match edit title due todo with
+                            | Ok changed ->
+                                TodoRepository.update conn changed |> ignore
+                                Some(Views.todoRow changed None)
+                            | Error message -> Some(Views.todoRow todo (Some message)))
+
+            match node with
+            | None -> return! notFound next ctx
+            | Some row -> return! fragment row next ctx
+        }
+
 /// DELETE /todos/{id}: an empty 200 makes htmx replace the row with nothing.
 let private deleteTodo (id: int) : HttpHandler =
     fun next ctx ->
@@ -135,7 +228,12 @@ let webApp : HttpHandler =
     choose [
         GET >=> route "/todos" >=> todosPage
         POST >=> route "/todos" >=> createTodo
+        POST >=> route "/todos/validate/title" >=> validateTitleField
+        POST >=> route "/todos/validate/due" >=> validateDueField
         GET >=> route "/todos/slow" >=> slowDemo
+        GET >=> routef "/todos/%i/edit" editRow
+        GET >=> routef "/todos/%i" showRow
+        PUT >=> routef "/todos/%i" updateTodo
         POST >=> routef "/todos/%i/start" (transition (fun _ todo -> start DateTime.Now todo))
         POST >=> routef "/todos/%i/complete" (transition (fun _ todo -> complete DateTime.Now todo))
         POST >=> routef "/todos/%i/cancel" (transition (fun form todo -> cancel (form["reason"].ToString()) todo))

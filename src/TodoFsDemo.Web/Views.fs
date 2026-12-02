@@ -42,8 +42,125 @@ let layout (content: XmlNode list) =
 
 // ---- Todos --------------------------------------------------------------
 
-let private dateText (d: DateTime) = d.ToString("yyyy-MM-dd")
+/// yyyy-MM-dd: also the value format of <input type="date">.
+let dateText (d: DateTime) = d.ToString("yyyy-MM-dd")
 let private dateTimeText (d: DateTime) = d.ToString("yyyy-MM-dd HH:mm")
+
+/// What the user typed in a todo form (raw text, before validation).
+type FormValues = { TitleText: string; DueText: string }
+
+/// Messages shown next to the fields (None = the field is fine).
+type FormErrors = { TitleError: string option; DueError: string option }
+
+let noErrors = { TitleError = None; DueError = None }
+
+/// One form field with htmx inline validation (https://htmx.org/examples/inline-validation/).
+/// The wrapper div is the htmx target, so a validate request replaces the whole field
+/// (input + message) with the server's answer. The input id is unique per form
+/// (`scope` = "add" or "edit-<id>"): htmx keeps focus and caret only for elements with an id.
+let private field
+    (scope: string)
+    (name: string)
+    (inputType: string)
+    (labelText: string)
+    (trigger: string)
+    (wrapperClass: string)
+    (extra: XmlAttribute list)
+    (value: string)
+    (error: string option)
+    : XmlNode =
+    let inputId = $"{scope}-{name}"
+    let errorId = $"{inputId}-error"
+
+    div [ _class $"flex flex-col gap-1 {wrapperClass}"; _hxTarget "this"; _hxSwap "outerHTML" ] [
+        yield label [ _for inputId; _class "text-sm font-medium" ] [ str labelText ]
+        yield
+            input [
+                yield _id inputId
+                yield _name name
+                yield _type inputType
+                yield _value value
+                yield _class (if error.IsSome then "input w-full input-error" else "input w-full")
+                yield attr "hx-post" $"/todos/validate/{name}?scope={scope}"
+                yield attr "hx-trigger" trigger
+                yield! extra
+                if error.IsSome then
+                    yield attr "aria-invalid" "true"
+                    yield attr "aria-describedby" errorId
+            ]
+        match error with
+        | Some message -> yield p [ _id errorId; _class "text-sm text-error"; attr "role" "alert" ] [ str message ]
+        | None -> ()
+    ]
+
+let titleField (scope: string) (value: string) (error: string option) =
+    field
+        scope "title" "text" "Title" "change, keyup delay:300ms changed" "flex-1"
+        [ _placeholder "What needs doing?"; attr "autocomplete" "off" ]
+        value
+        error
+
+let dueField (scope: string) (value: string) (error: string option) =
+    field scope "due" "date" "Due date" "change" "sm:w-48" [] value error
+
+let private rowClass = "rounded-box border border-base-300 bg-base-200 p-4"
+
+let private formRowClass = "flex flex-col gap-3 sm:flex-row sm:items-start"
+
+/// The add form. A refused submit re-renders it with the typed values and messages
+/// (see App.createTodo); a created todo replaces it with a fresh one (`addFormOob`).
+let private addFormWith (extra: XmlAttribute list) (values: FormValues) (errors: FormErrors) : XmlNode =
+    form [
+        yield _id "add-form"
+        yield _class formRowClass
+        yield _hxPost "/todos"
+        yield _hxTarget "#todo-list"
+        yield _hxSwap "beforeend"
+        yield! extra
+    ] [
+        titleField "add" values.TitleText errors.TitleError
+        dueField "add" values.DueText errors.DueError
+        // sm:mt-6 lines the button up with the inputs (the labels sit above them).
+        button [ _type "submit"; _class "btn btn-primary sm:mt-6 htmx-request:opacity-70" ] [
+            icon "ri-add-line"
+            str "Add"
+        ]
+    ]
+
+let addForm (values: FormValues) (errors: FormErrors) = addFormWith [] values errors
+
+/// An empty add form (date = today) to send along with a new row: `hx-swap-oob`
+/// makes htmx swap it in place of the current #add-form, outside the normal target.
+let freshAddFormOob (today: DateTime) =
+    addFormWith [ attr "hx-swap-oob" "true" ] { TitleText = ""; DueText = dateText today } noErrors
+
+/// The form values that start an edit: the todo's current title and due date.
+let editValues (todo: Todo) : FormValues =
+    { TitleText = todo.Title; DueText = dateText todo.Due }
+
+/// A todo row in edit mode: the same two fields with inline validation, prefilled.
+let todoEditRow (todo: Todo) (values: FormValues) (errors: FormErrors) : XmlNode =
+    let (TodoId id) = todo.Id
+    let scope = $"edit-{id}"
+
+    li [ _id $"todo-{id}"; _class rowClass ] [
+        form [ _class "flex flex-col gap-3"; attr "hx-put" $"/todos/{id}"; _hxTarget $"#todo-{id}"; _hxSwap "outerHTML" ] [
+            div [ _class formRowClass ] [
+                titleField scope values.TitleText errors.TitleError
+                dueField scope values.DueText errors.DueError
+            ]
+            div [ _class "flex gap-2" ] [
+                button [ _type "submit"; _class "btn btn-sm btn-primary" ] [ icon "ri-save-line"; str "Save" ]
+                button [
+                    _type "button"
+                    _class "btn btn-sm"
+                    _hxGet $"/todos/{id}"
+                    _hxTarget $"#todo-{id}"
+                    _hxSwap "outerHTML"
+                ] [ icon "ri-close-line"; str "Cancel" ]
+            ]
+        ]
+    ]
 
 /// daisyUI badge (color + label) for a status.
 let private statusBadge (status: TodoStatus) =
@@ -112,7 +229,8 @@ let private cancelModal (todoId: int) =
 let todoRow (todo: Todo) (error: string option) : XmlNode =
     let (TodoId id) = todo.Id
 
-    let canCancel, mainAction =
+    // Open todos (pending / in progress) can be edited and cancelled; finished ones cannot.
+    let isOpen, mainAction =
         match todo.Status with
         | Pending ->
             true, [ rowAction id $"/todos/{id}/start" "btn-primary" (icon "ri-play-line") "Start" ]
@@ -120,8 +238,20 @@ let todoRow (todo: Todo) (error: string option) : XmlNode =
             true, [ rowAction id $"/todos/{id}/complete" "btn-success" (icon "ri-check-line") "Complete" ]
         | Done _ | Cancelled _ -> false, []
 
+    let editButton =
+        if isOpen then
+            [ button [
+                  _type "button"
+                  _class "btn btn-sm btn-outline"
+                  _hxGet $"/todos/{id}/edit"
+                  _hxTarget $"#todo-{id}"
+                  _hxSwap "outerHTML"
+              ] [ icon "ri-edit-line"; str "Edit" ] ]
+        else
+            []
+
     let cancelButton =
-        if canCancel then
+        if isOpen then
             [ label [ _for $"cancel-{id}"; _class "btn btn-sm btn-outline btn-error" ] [
                   icon "ri-close-line"
                   str "Cancel"
@@ -152,44 +282,16 @@ let todoRow (todo: Todo) (error: string option) : XmlNode =
         | Some message -> [ p [ _class "mt-2 text-sm text-error"; attr "role" "alert" ] [ str message ] ]
         | None -> []
 
-    li [ _id $"todo-{id}"; _class "rounded-box border border-base-300 bg-base-200 p-4" ] [
+    li [ _id $"todo-{id}"; _class rowClass ] [
         yield div [ _class "flex items-start justify-between gap-4" ] [ div [] details; statusBadge todo.Status ]
         yield div [ _class "mt-3 flex flex-wrap items-center gap-2" ] [
             yield! mainAction
+            yield! editButton
             yield! cancelButton
             yield deleteButton
         ]
         yield! errorLine
-        yield! (if canCancel then cancelModal id else [])
-    ]
-
-/// Add form. A refused todo (e.g. empty title) comes back with `HX-Retarget`
-/// into #add-error; a created one is appended to #todo-list and the form is reset.
-let private addForm =
-    div [] [
-        form [
-            _class "flex flex-col gap-2 sm:flex-row"
-            _hxPost "/todos"
-            _hxTarget "#todo-list"
-            _hxSwap "beforeend"
-            attr
-                "hx-on::after-request"
-                "if (!event.detail.xhr.getResponseHeader('HX-Retarget')) { this.reset(); document.getElementById('add-error').textContent = '' }"
-        ] [
-            input [
-                _type "text"
-                _name "title"
-                _class "input w-full"
-                _placeholder "What needs doing?"
-                attr "autocomplete" "off"
-            ]
-            input [ _type "date"; _name "due"; _class "input"; attr "aria-label" "Due date" ]
-            button [ _type "submit"; _class "btn btn-primary htmx-request:opacity-70" ] [
-                icon "ri-add-line"
-                str "Add"
-            ]
-        ]
-        p [ _id "add-error"; _class "mt-2 text-sm text-error"; attr "role" "alert" ] []
+        yield! (if isOpen then cancelModal id else [])
     ]
 
 /// Fragment returned by the slow demo endpoint (swapped in by htmx).
@@ -223,12 +325,13 @@ let private loadingBarDemo =
         ]
     ]
 
-/// The /todos page: add form, the list, and the loading-bar demo at the bottom.
-let todosPage (todos: Todo list) =
+/// The /todos page: add form (date defaults to `today`), the list, and the
+/// loading-bar demo at the bottom.
+let todosPage (todos: Todo list) (today: DateTime) =
     layout [
         main [ _class "mx-auto flex max-w-2xl flex-col gap-6 p-4" ] [
             h1 [ _class "text-3xl font-bold" ] [ str "Todo List" ]
-            addForm
+            addForm { TitleText = ""; DueText = dateText today } noErrors
             // `peer` + `peer-empty:` shows the hint only while the list has no items.
             ul [ _id "todo-list"; _class "peer flex flex-col gap-3" ] [
                 for todo in todos -> todoRow todo None

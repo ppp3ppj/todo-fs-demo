@@ -16,9 +16,26 @@ type Todo =
       Due: DateTime
       Status: TodoStatus }
 
-let create id title due =
+let maxTitleLength = 100
+
+/// The title rule shared by create, edit and the inline validation on the page.
+/// Returns the trimmed title.
+let validateTitle (title: string) : Result<string, string> =
     if String.IsNullOrWhiteSpace title then Error "Title is required"
-    else Ok { Id = id; Title = title.Trim(); Due = due; Status = Pending }
+    elif title.Trim().Length > maxTitleLength then
+        Error $"Title must be at most {maxTitleLength} characters"
+    else Ok(title.Trim())
+
+let create id title due =
+    validateTitle title
+    |> Result.map (fun title -> { Id = id; Title = title; Due = due; Status = Pending })
+
+/// Changes the title and due date. Only open tasks (pending or in progress) can be edited.
+let edit title due todo =
+    match todo.Status with
+    | Pending | InProgress _ -> validateTitle title |> Result.map (fun title -> { todo with Title = title; Due = due })
+    | Done _ -> Error "Cannot edit a finished task"
+    | Cancelled _ -> Error "Cannot edit a cancelled task"
 
 let start now todo =
     match todo.Status with

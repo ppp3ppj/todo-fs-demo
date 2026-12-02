@@ -32,6 +32,42 @@ let ``cannot complete a task that was never started`` () =
 let ``cancel requires a reason`` () =
     test <@ cancel "  " pending = Error "Reason is required" @>
 
+[<Fact>]
+let ``create rejects a title longer than the maximum`` () =
+    let tooLong = String('x', maxTitleLength + 1)
+    test <@ create (TodoId 1) tooLong due = Error $"Title must be at most {maxTitleLength} characters" @>
+
+[<Fact>]
+let ``a title of exactly the maximum length is fine`` () =
+    let longest = String('x', maxTitleLength)
+    test <@ validateTitle $"  {longest}  " = Ok longest @>
+
+[<Fact>]
+let ``edit changes the title and due date and trims the title`` () =
+    let newDue = DateTime(2026, 12, 24)
+    test <@ edit "  New title  " newDue pending = Ok { pending with Title = "New title"; Due = newDue } @>
+
+[<Fact>]
+let ``edit keeps an in-progress todo in progress`` () =
+    let started = { pending with Status = InProgress now }
+    test <@ (edit "New title" due started |> Result.map _.Status) = Ok(InProgress now) @>
+
+[<Fact>]
+let ``edit validates the title`` () =
+    test <@ edit "  " due pending = Error "Title is required" @>
+    test <@ edit (String('x', maxTitleLength + 1)) due pending = Error $"Title must be at most {maxTitleLength} characters" @>
+
+[<Fact>]
+let ``finished and cancelled todos cannot be edited`` () =
+    test <@ edit "New" due { pending with Status = Done now } = Error "Cannot edit a finished task" @>
+    test <@ edit "New" due { pending with Status = Cancelled "no" } = Error "Cannot edit a cancelled task" @>
+
+[<Property>]
+let ``edit never changes the id or the status`` (todo: Todo) (newDue: DateTime) =
+    match edit "New title" newDue todo with
+    | Ok edited -> edited.Id = todo.Id && edited.Status = todo.Status
+    | Error _ -> true
+
 [<Property>]
 let ``only pending tasks can be started`` (todo: Todo) =
     match todo.Status, start now todo with

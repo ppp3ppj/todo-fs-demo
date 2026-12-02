@@ -43,6 +43,63 @@ let ``finished and cancelled todos have no status actions`` () =
         test <@ not (html |> has "/cancel") @>
 
 [<Fact>]
+let ``only open todos have an Edit button`` () =
+    for status in [ Pending; InProgress at ] do
+        test <@ render (todoWith status) None |> has "hx-get=\"/todos/7/edit\"" @>
+
+    for status in [ Done at; Cancelled "x" ] do
+        test <@ not (render (todoWith status) None |> has "/todos/7/edit") @>
+
+let renderEdit values errors =
+    RenderView.AsString.htmlNode (Views.todoEditRow (todoWith Pending) values errors)
+
+[<Fact>]
+let ``the edit row is a form prefilled with the current values`` () =
+    let html = renderEdit (Views.editValues (todoWith Pending)) Views.noErrors
+    test <@ html |> has "id=\"todo-7\"" @>
+    test <@ html |> has "hx-put=\"/todos/7\"" @>
+    test <@ html |> has "value=\"Write slides\"" @>
+    test <@ html |> has "value=\"2026-11-30\"" @>
+    test <@ html |> has "hx-get=\"/todos/7\"" @>
+    test <@ html |> has "Save" @>
+
+[<Fact>]
+let ``fields validate inline against their form's scope`` () =
+    let html = renderEdit (Views.editValues (todoWith Pending)) Views.noErrors
+    test <@ html |> has "hx-post=\"/todos/validate/title?scope=edit-7\"" @>
+    test <@ html |> has "hx-post=\"/todos/validate/due?scope=edit-7\"" @>
+    test <@ html |> has "id=\"edit-7-title\"" @>
+    test <@ html |> has "keyup delay:300ms changed" @>
+
+[<Fact>]
+let ``a field with an error shows the message and the error style`` () =
+    let html = RenderView.AsString.htmlNode (Views.titleField "add" "" (Some "Title is required"))
+    test <@ html |> has "Title is required" @>
+    test <@ html |> has "input-error" @>
+    test <@ html |> has "aria-invalid=\"true\"" @>
+
+[<Fact>]
+let ``a valid field shows no message`` () =
+    let html = RenderView.AsString.htmlNode (Views.dueField "add" "2026-12-24" None)
+    test <@ not (html |> has "role=\"alert\"") @>
+    test <@ not (html |> has "input-error") @>
+
+[<Fact>]
+let ``the add form starts with the given date and no title`` () =
+    let values: Views.FormValues = { TitleText = ""; DueText = Views.dateText (DateTime(2026, 12, 2)) }
+    let html = RenderView.AsString.htmlNode (Views.addForm values Views.noErrors)
+
+    test <@ html |> has "id=\"add-form\"" @>
+    test <@ html |> has "value=\"2026-12-02\"" @>
+    test <@ html |> has "hx-post=\"/todos\"" @>
+
+[<Fact>]
+let ``the fresh add form for a created todo is an out-of-band swap`` () =
+    let html = RenderView.AsString.htmlNode (Views.freshAddFormOob (DateTime(2026, 12, 2)))
+    test <@ html |> has "hx-swap-oob=\"true\"" @>
+    test <@ html |> has "id=\"add-form\"" @>
+
+[<Fact>]
 let ``every todo can be deleted`` () =
     for status in [ Pending; InProgress at; Done at; Cancelled "x" ] do
         test <@ render (todoWith status) None |> has "hx-delete=\"/todos/7\"" @>

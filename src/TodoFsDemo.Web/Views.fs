@@ -8,11 +8,7 @@ let layout (content: XmlNode list) =
     html [] [
         head [] [
             title [] [ str "TodoFsDemo" ]
-            script [
-                _src "https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
-                _integrity "sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"
-                _crossorigin "anonymous"
-            ] []
+            script [ _src "/js/app.js" ] []
         ]
         body [] content
     ]

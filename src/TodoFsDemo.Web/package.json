@@ -1,0 +1,12 @@
+{
+  "name": "todo-fs-demo-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build assets/app.js --outdir wwwroot/js --minify",
+    "watch": "bun build assets/app.js --outdir wwwroot/js --watch"
+  },
+  "dependencies": {
+    "htmx.org": "2.0.11"
+  }
+}

@@ -9,6 +9,7 @@ let main args =
     builder.Services.AddGiraffe() |> ignore
     let app = builder.Build()
 
+    app.UseStaticFiles() |> ignore
     app.UseGiraffe App.webApp
 
     app.Run()

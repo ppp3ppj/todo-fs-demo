@@ -6,7 +6,15 @@
 
   <ItemGroup>
     <Compile Include="Domain.fs" />
+    <Compile Include="Views.fs" />
+    <Compile Include="App.fs" />
     <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Giraffe" Version="8.3.0" />
+    <PackageReference Include="Giraffe.ViewEngine" Version="1.4.0" />
+    <PackageReference Include="Giraffe.ViewEngine.Htmx" Version="4.0.2" />
   </ItemGroup>
 
 </Project>

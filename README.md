@@ -132,6 +132,25 @@ button [ _class "btn btn-primary htmx-request:opacity-70 htmx-request:pointer-ev
 ]
 ```
 
+## Logging
+
+The app uses [Serilog](https://serilog.net). Logs go to the console and to a daily file in `src/TodoFsDemo.Web/logs/log-YYYYMMDD.txt` (14 days kept, git-ignored; the folder is relative to where you run `dotnet run`).
+
+Every request is logged with its method, path, status and time. The level shows what happened:
+
+```
+[13:21:09 INF] HTTP GET /todos responded 200 in 68.1833 ms
+[13:21:09 WRN] HTTP GET /nope responded 404 in 2.4256 ms
+[13:21:09 ERR] Unhandled exception while handling GET /todos/boom
+System.Exception: ...stack trace...
+[13:21:09 ERR] HTTP GET /todos/boom responded 500 in 33.6532 ms
+```
+
+- `INF` is a normal request, `WRN` is a 4xx (for example a 404), `ERR` is a 5xx or an unhandled exception. Unhandled exceptions are caught by `App.errorHandler`: the full stack trace goes to the log, and the browser only gets a generic "Something went wrong." with status 500.
+- Static files (`/css/...`, `/js/...`) are not logged.
+- Levels and sinks are set in the `Serilog` section of `appsettings.json`. `appsettings.Development.json` lowers the default level to `Debug`, which also shows which Giraffe route matched.
+- To log from your own handler: `let logger = ctx.GetLogger "App"` then `logger.LogInformation("Loaded {Count} todos", n)`.
+
 ## Troubleshooting
 
 | Problem | Fix |

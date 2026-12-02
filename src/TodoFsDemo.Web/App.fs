@@ -5,6 +5,20 @@ open System
 open System.Threading.Tasks
 open Giraffe
 open Giraffe.ViewEngine
+open Microsoft.Extensions.Logging
+
+/// Logs any unhandled exception together with the request method and path,
+/// and answers with a generic 500 (details stay in the log, not the browser).
+let errorHandler (ex: exn) (logger: ILogger) : HttpHandler =
+    fun next ctx ->
+        logger.LogError(
+            ex,
+            "Unhandled exception while handling {Method} {Path}",
+            ctx.Request.Method,
+            ctx.Request.Path
+        )
+
+        (clearResponse >=> setStatusCode 500 >=> text "Something went wrong.") next ctx
 
 let homePage : HttpHandler =
     warbler (fun _ -> htmlView (Views.home ()))
@@ -22,5 +36,4 @@ let slowDemo : HttpHandler =
 let webApp : HttpHandler =
     choose [
         GET >=> route "/todos" >=> homePage
-        GET >=> route "/todos/slow" >=> slowDemo
-    ]
+        GET >=> route "/todos/slow" >=> slowDemo    ]

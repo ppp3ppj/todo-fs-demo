@@ -30,6 +30,7 @@ let layout (content: XmlNode list) =
     html [] [
         head [] [
             title [] [ str "TodoFsDemo" ]
+            link [ _rel "stylesheet"; _href "/fonts/fonts.css" ]
             link [ _rel "stylesheet"; _href "/css/app.css" ]
             script [ _src "/js/app.js" ] []
         ]

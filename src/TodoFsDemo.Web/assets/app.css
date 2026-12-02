@@ -6,6 +6,13 @@
   themes: false;
 }
 
+/* App font: Noto Sans Thai (Thai + Latin). The @font-face rules come from the
+   Fontsource stylesheet copied by `bun run build:fonts` and linked in Views.layout. */
+@theme {
+  --font-sans: "Noto Sans Thai Variable", ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+}
+
 /* daisyUI theme plugin.
   We ship with two themes, a light one inspired on Phoenix colors and a dark one inspired
   on Elixir colors. Build your own at: https://daisyui.com/theme-generator/ */

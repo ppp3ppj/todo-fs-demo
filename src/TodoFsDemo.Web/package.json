@@ -3,13 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun run build:js && bun run build:css",
+    "build": "bun run build:js && bun run build:css && bun run build:fonts",
     "build:js": "bun build assets/app.js --outdir wwwroot/js --minify",
+    "build:fonts": "bun scripts/copy-fonts.js",
     "build:css": "postcss assets/app.css -o wwwroot/css/app.css",
     "watch:js": "bun build assets/app.js --outdir wwwroot/js --watch",
     "watch:css": "postcss assets/app.css -o wwwroot/css/app.css --watch"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-thai": "^5.3.0",
     "@tailwindcss/postcss": "^4.3.5",
     "htmx.org": "2.0.11",
     "postcss": "^8.5.34",

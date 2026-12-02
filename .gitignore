@@ -295,6 +295,7 @@ node_modules/
 
 # Bundled JS output (built by `bun run build` in src/TodoFsDemo.Web)
 src/TodoFsDemo.Web/wwwroot/js/
+src/TodoFsDemo.Web/wwwroot/css/
 
 # Visual Studio 6 build log
 *.plg

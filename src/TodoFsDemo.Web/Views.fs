@@ -331,6 +331,84 @@ let private loadingBarDemo =
         ]
     ]
 
+/// Active search + due date range (https://htmx.org/examples/active-search/). The three
+/// fields (title text `q`, due `from`, due `to`) are one GET form, so every request carries
+/// all of them and the filters combine. The form is the htmx element:
+/// - `input delay:300ms` waits until you stop typing (the `input` event of any field bubbles
+///   up to the form; a date picker fires it too), so fast typing sends one request.
+/// - `submit` stops Enter from reloading the page; `reset delay:50ms` makes the Clear button
+///   (a reset button) reload the full list once the fields are empty.
+/// - `hx-sync="this:replace"` aborts a request still in flight when a newer one starts.
+/// - `hx-indicator` puts `htmx-request` on the spinner, which the `htmx-request:` variants show.
+/// How many date filters are set, shown on the Filters button while its panel is closed.
+/// Every search answer also carries one of these (`hx-swap-oob` makes htmx swap it in
+/// place of the current badge, outside the normal target), so it stays up to date.
+let filterBadge (activeDateFilters: int) : XmlNode =
+    span [
+        _id "filter-badge"
+        _class (if activeDateFilters > 0 then "badge badge-primary badge-sm" else "hidden")
+        attr "hx-swap-oob" "true"
+    ] [ str (string activeDateFilters) ]
+
+/// The layout: the search box is always visible; the due date range lives in a daisyUI
+/// dropdown (a <details> element, so no JavaScript) behind a "Filters" button. The dropdown
+/// is inside the form, so its fields are sent with every request too.
+let private filterBar =
+    form [
+        _id "filter-form"
+        _class "flex items-center gap-2"
+        _hxGet "/todos/search"
+        attr "hx-trigger" "input delay:300ms, submit, reset delay:50ms"
+        _hxTarget "#todo-list"
+        _hxSwap "innerHTML"
+        attr "hx-sync" "this:replace"
+        attr "hx-indicator" "#search-spinner"
+    ] [
+        label [ _class "input flex-1" ] [
+            icon "ri-search-line"
+            input [
+                _type "search"
+                _name "q"
+                _class "grow"
+                _placeholder "Search todos"
+                attr "aria-label" "Search todos"
+                attr "autocomplete" "off"
+            ]
+            span [ _id "search-spinner"; _class "hidden htmx-request:inline-block" ] [
+                iconWith "ri-loader-4-line" "size-4 motion-safe:animate-spin"
+            ]
+        ]
+        tag "details" [ _class "dropdown dropdown-end" ] [
+            tag "summary" [ _class "btn" ] [
+                icon "ri-filter-3-line"
+                str "Filters"
+                filterBadge 0
+            ]
+            div [
+                _class "dropdown-content z-10 mt-2 flex w-72 flex-col gap-3 rounded-box border border-base-300 bg-base-100 p-4 shadow-lg"
+            ] [
+                p [ _class "text-sm font-medium" ] [ str "Due date" ]
+                label [ _class "input w-full" ] [
+                    span [ _class "label" ] [ str "From" ]
+                    input [ _type "date"; _name "from"; attr "aria-label" "Due from" ]
+                ]
+                label [ _class "input w-full" ] [
+                    span [ _class "label" ] [ str "To" ]
+                    input [ _type "date"; _name "to"; attr "aria-label" "Due until" ]
+                ]
+                button [ _type "reset"; _class "btn btn-ghost btn-sm self-end" ] [
+                    icon "ri-close-line"
+                    str "Clear"
+                ]
+            ]
+        ]
+    ]
+
+/// Shown in the list when the filters find nothing; `description` says which filters
+/// were used (for example `"milk", due from 2026-12-01`).
+let noMatches (description: string) : XmlNode =
+    li [ _class "px-1 text-base-content/60" ] [ str $"No todos match {description}." ]
+
 /// The /todos page: add form (date defaults to `today`), the list, and the
 /// loading-bar demo at the bottom.
 let todosPage (todos: Todo list) (today: DateTime) =
@@ -338,6 +416,7 @@ let todosPage (todos: Todo list) (today: DateTime) =
         main [ _class "mx-auto flex max-w-2xl flex-col gap-6 p-4" ] [
             h1 [ _class "text-3xl font-bold" ] [ str "Todo List" ]
             addForm { TitleText = ""; DueText = dateText today } noErrors
+            filterBar
             // `peer` + `peer-empty:` shows the hint only while the list has no items.
             ul [ _id "todo-list"; _class "peer flex flex-col gap-3" ] [
                 for todo in todos -> todoRow todo None

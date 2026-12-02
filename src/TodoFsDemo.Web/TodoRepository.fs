@@ -100,6 +100,40 @@ let listAll (conn: IDbConnection) : Result<Todo list, string> =
     |> Seq.map toDomain
     |> collect
 
+/// Todos matching all the given filters, oldest first. An empty `term` and `None` dates
+/// mean "no filter" (so no filters at all returns everything).
+/// - `term`: the title contains it. SQLite's LIKE ignores case for ASCII letters only
+///   (Thai has no case, so it works as is). `%` and `_` in the term are matched literally:
+///   they are escaped with `!`, which `ESCAPE '!'` declares.
+/// - `dueFrom` / `dueTo`: the due date is on or after / on or before that day (both inclusive).
+///   Due dates are stored as ISO text, so comparing the text compares the dates; `dueTo` is
+///   "before the start of the next day" so a due time on that day still matches.
+let search
+    (conn: IDbConnection)
+    (term: string)
+    (dueFrom: DateTime option)
+    (dueTo: DateTime option)
+    : Result<Todo list, string> =
+    let pattern =
+        if String.IsNullOrEmpty term then
+            null
+        else
+            "%" + term.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%"
+
+    let fromIso = dueFrom |> Option.map (fun d -> toIso d.Date) |> Option.toObj
+    let beforeIso = dueTo |> Option.map (fun d -> toIso (d.Date.AddDays 1.0)) |> Option.toObj
+
+    conn.Query<TodoRow>(
+        $"""SELECT {selectColumns} FROM todos
+            WHERE (@Pattern IS NULL OR title LIKE @Pattern ESCAPE '!')
+              AND (@DueFrom IS NULL OR due >= @DueFrom)
+              AND (@DueBefore IS NULL OR due < @DueBefore)
+            ORDER BY id""",
+        {| Pattern = pattern; DueFrom = fromIso; DueBefore = beforeIso |}
+    )
+    |> Seq.map toDomain
+    |> collect
+
 /// Saves the title, due date and status of an existing todo. False if it does not exist.
 let update (conn: IDbConnection) (todo: Todo) : bool =
     let (TodoId id) = todo.Id

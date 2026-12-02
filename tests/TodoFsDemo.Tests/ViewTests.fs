@@ -43,6 +43,46 @@ let ``finished and cancelled todos have no status actions`` () =
         test <@ not (html |> has "/cancel") @>
 
 [<Fact>]
+let ``the page has one filter form: search text plus a due date range`` () =
+    let html = RenderView.AsString.htmlNode (Views.todosPage [] (DateTime(2026, 12, 2)))
+    test <@ html |> has "id=\"filter-form\"" @>
+    test <@ html |> has "hx-get=\"/todos/search\"" @>
+    test <@ html |> has "hx-trigger=\"input delay:300ms, submit, reset delay:50ms\"" @>
+    test <@ html |> has "hx-target=\"#todo-list\"" @>
+    test <@ html |> has "hx-sync=\"this:replace\"" @>
+    test <@ html |> has "id=\"search-spinner\"" @>
+    // The three fields the server reads, and a reset button to clear them.
+    test <@ html |> has "name=\"q\"" @>
+    test <@ html |> has "name=\"from\"" @>
+    test <@ html |> has "name=\"to\"" @>
+    test <@ html |> has "type=\"reset\"" @>
+
+[<Fact>]
+let ``the date range sits in a Filters dropdown inside the form`` () =
+    let html = RenderView.AsString.htmlNode (Views.todosPage [] (DateTime(2026, 12, 2)))
+    // The page has two forms (add, filter): find the end of the filter form.
+    let formEnd = html.IndexOf("</form>", html.IndexOf "id=\"filter-form\"")
+    test <@ html |> has "<details class=\"dropdown dropdown-end\">" @>
+    test <@ html |> has "Filters" @>
+    // The dropdown (and so the date fields) must be inside the filter form to be sent with it.
+    test <@ html.IndexOf "name=\"from\"" < formEnd @>
+
+[<Fact>]
+let ``the filter badge shows the number of active date filters`` () =
+    let off = RenderView.AsString.htmlNode (Views.filterBadge 0)
+    let on = RenderView.AsString.htmlNode (Views.filterBadge 2)
+    test <@ off |> has "hidden" && not (off |> has "badge-primary") @>
+    test <@ on |> has "badge-primary" && on |> has ">2<" @>
+    test <@ on |> has "id=\"filter-badge\"" && on |> has "hx-swap-oob=\"true\"" @>
+
+[<Fact>]
+let ``the no-match row shows the encoded search text`` () =
+    let html = RenderView.AsString.htmlNode (Views.noMatches "<b>x</b>")
+    test <@ html |> has "No todos match" @>
+    test <@ html |> has "&lt;b&gt;" @>
+    test <@ not (html |> has "<b>x") @>
+
+[<Fact>]
 let ``only open todos have an Edit button`` () =
     for status in [ Pending; InProgress at ] do
         test <@ render (todoWith status) None |> has "hx-get=\"/todos/7/edit\"" @>

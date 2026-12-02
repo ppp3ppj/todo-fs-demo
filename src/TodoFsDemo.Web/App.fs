@@ -99,6 +99,52 @@ let todosPage : HttpHandler =
         let todos = withDb ctx (fun conn -> TodoRepository.listAll conn |> orFail)
         htmlView (Views.todosPage todos DateTime.Today) next ctx
 
+/// A date from the filter bar: an empty or invalid value just means "no filter".
+let private filterDate (text: string) : DateTime option =
+    match parseDue text with
+    | Ok date -> Some date
+    | Error _ -> None
+
+/// What the filters were, for the "no todos match ..." line.
+let private describeFilters (term: string) (dueFrom: DateTime option) (dueTo: DateTime option) : string =
+    [ if term <> "" then
+          yield $"\"{term}\""
+      match dueFrom with
+      | Some date -> yield $"due from {Views.dateText date}"
+      | None -> ()
+      match dueTo with
+      | Some date -> yield $"due until {Views.dateText date}"
+      | None -> () ]
+    |> String.concat ", "
+
+/// GET /todos/search?q=...&from=...&to=...: the rows matching the title text and the due
+/// date range (every filter is optional; none at all returns every todo), for htmx to swap
+/// into #todo-list. When the filters find nothing it answers with a hint row.
+let searchTodos : HttpHandler =
+    fun next ctx ->
+        let query name =
+            ctx.TryGetQueryStringValue name |> Option.defaultValue ""
+
+        // Slicing is forgiving: a short string stays as it is.
+        let term = (query "q").Trim().[..99]
+        let dueFrom = filterDate (query "from")
+        let dueTo = filterDate (query "to")
+
+        let todos =
+            withDb ctx (fun conn -> TodoRepository.search conn term dueFrom dueTo |> orFail)
+
+        let rows =
+            match todos with
+            | [] when term <> "" || dueFrom.IsSome || dueTo.IsSome ->
+                [ Views.noMatches (describeFilters term dueFrom dueTo) ]
+            | _ -> todos |> List.map (fun todo -> Views.todoRow todo None)
+
+        // The badge on the Filters button (out-of-band) shows how many date filters are on,
+        // so an active filter is visible even while the dropdown is closed.
+        let activeDateFilters = [ dueFrom; dueTo ] |> List.filter Option.isSome |> List.length
+
+        fragments (rows @ [ Views.filterBadge activeDateFilters ]) next ctx
+
 /// POST /todos/validate/title: inline validation, answers with the title field.
 let validateTitleField : HttpHandler =
     fun next ctx ->
@@ -227,6 +273,7 @@ let slowDemo : HttpHandler =
 let webApp : HttpHandler =
     choose [
         GET >=> route "/todos" >=> todosPage
+        GET >=> route "/todos/search" >=> searchTodos
         POST >=> route "/todos" >=> createTodo
         POST >=> route "/todos/validate/title" >=> validateTitleField
         POST >=> route "/todos/validate/due" >=> validateDueField

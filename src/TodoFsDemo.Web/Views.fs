@@ -1,5 +1,6 @@
 module Views
 
+open System
 open Giraffe.ViewEngine
 open Giraffe.ViewEngine.Htmx
 open Domain
@@ -46,9 +47,37 @@ let statusText status =
     | Cancelled reason -> $"Cancelled: {reason}"
 
 let actionButton (url: string) (target: string) (label: string) = 
-    button [ _hxPost url; _hxTarget target; _hxSwap "outerHTML" ] [ str label ]
+    button [ _class "btn btn-primary"; _hxPost url; _hxTarget target; _hxSwap "outerHTML" ] [ str label ]
+
+/// Fragment returned by the slow demo endpoint (swapped in by htmx).
+let slowDemoResult (now: DateTime) =
+    let time = now.ToString("HH:mm:ss")
+
+    p [ _id "demo-result"; _class "text-success" ] [
+        icon "ri-check-line"
+        str $" Loaded at {time}"
+    ]
+
+/// Sample htmx button to try the topbar loading bar: the server waits 1.5 s
+/// (longer than the topbar's 400 ms show delay) before answering.
+let private loadingBarDemo =
+    div [ _class "flex items-center gap-4 p-4" ] [
+        button [
+            _class "btn btn-primary"
+            _hxGet "/todos/slow"
+            _hxTarget "#demo-result"
+            _hxSwap "outerHTML"
+        ] [
+            icon "ri-refresh-line"
+            str "Load slow data"
+        ]
+        p [ _id "demo-result"; _class "text-base-content/60" ] [
+            str "Click the button to see the loading bar"
+        ]
+    ]
 
 let home () =
     layout [
         h1 [] [ str "Todo List" ]
+        loadingBarDemo
     ]

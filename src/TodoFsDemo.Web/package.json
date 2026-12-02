@@ -16,7 +16,8 @@
     "postcss-cli": "^12.0.0",
     "remixicon": "^4.9.1",
     "tailwindcss": "^4.3.5",
-    "theme-change": "^3.0.4"
+    "theme-change": "^3.0.4",
+    "topbar": "^3.0.1"
   },
   "devDependencies": {
     "daisyui": "^5.8.3"

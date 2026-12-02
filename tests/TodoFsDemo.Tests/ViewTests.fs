@@ -105,6 +105,13 @@ let ``every todo can be deleted`` () =
         test <@ render (todoWith status) None |> has "hx-delete=\"/todos/7\"" @>
 
 [<Fact>]
+let ``deleting waits for the row to fade out`` () =
+    let html = render (todoWith Pending) None
+    test <@ html |> has "hx-swap=\"outerHTML swap:1s\"" @>
+    test <@ html |> has "duration-1000" @>
+    test <@ html |> has "htmx-swapping:opacity-0" @>
+
+[<Fact>]
 let ``the cancel reason and an error message are shown`` () =
     test <@ render (todoWith (Cancelled "Changed my mind")) None |> has "Reason: Changed my mind" @>
     test <@ render (todoWith Pending) (Some "Already started") |> has "Already started" @>

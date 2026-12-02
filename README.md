@@ -99,13 +99,20 @@ F# compiles files in the order listed in `TodoFsDemo.Web.fsproj`: `Domain.fs`, `
 | Route | What it does | Answer |
 |---|---|---|
 | `GET /todos` | the page (add form + list) | full page |
-| `POST /todos` (`title`, `due`) | add a todo | the new row, or a message for `#add-error` |
+| `POST /todos` (`title`, `due`) | add a todo | the new row plus a fresh add form, or the add form again with messages |
+| `POST /todos/validate/title`, `/due` | inline validation of one field | the field (with a message if bad) |
+| `GET /todos/{id}` | the normal row (leaves edit mode) | the row |
+| `GET /todos/{id}/edit` | edit form for an open todo | the row as a form |
+| `PUT /todos/{id}` (`title`, `due`) | save an edit | the updated row, or the edit form with messages |
 | `POST /todos/{id}/start` | Pending -> In progress | the updated row |
 | `POST /todos/{id}/complete` | In progress -> Done | the updated row |
 | `POST /todos/{id}/cancel` (`reason`) | cancel with a required reason (daisyUI modal) | the updated row |
-| `DELETE /todos/{id}` | delete | empty (the row disappears) |
+| `DELETE /todos/{id}` | delete (after a confirm; the row fades out first) | empty (the row disappears) |
 | `GET /todos/slow` | loading-bar demo | a small fragment |
 
+- **Inline validation** ([htmx example](https://htmx.org/examples/inline-validation/)): the title and due date fields ask the server while you type (title, after 300 ms) or change them (date), and show the message under the field before you submit. The server checks again on submit. The add form's date starts as today.
+- **Delete row** ([htmx example](https://htmx.org/examples/delete-row/)): the Delete button uses `hx-swap="outerHTML swap:1s"`. For that 1 second htmx puts the `htmx-swapping` class on the row, and the row's `htmx-swapping:opacity-0` fades it out before it is removed. Keep `duration-1000` in `rowClass` equal to the swap delay (to make the fade faster or slower, change both).
+- Rules: a title is required and at most 100 characters; only Pending and In-progress todos can be edited or cancelled.
 - The rules live in `Domain.fs` (for example, only a Pending todo can be started). A row only shows the buttons the rules allow; if a stale page still sends a refused action, the row comes back with the rule's message.
 - Views are plain functions in `Views.fs` (`todoRow`, `todosPage`), handlers are in `App.fs`. An unknown id answers 404 (htmx shows nothing for it).
 - Start/complete times use the server's local time (`DateTime.Now`). On a server running in UTC they will show UTC.

@@ -103,7 +103,12 @@ let titleField (scope: string) (value: string) (error: string option) =
 let dueField (scope: string) (value: string) (error: string option) =
     field scope "due" "date" "Due date" "change" "sm:w-48" [] value error
 
-let private rowClass = "rounded-box border border-base-300 bg-base-200 p-4"
+// `htmx-swapping:` is set on a row while it is being deleted (see the Delete button's
+// `swap:1s`): the row fades out first, like htmx's "delete row" example.
+// duration-1000 must match the swap delay.
+let private rowClass =
+    "rounded-box border border-base-300 bg-base-200 p-4 "
+    + "transition-opacity duration-1000 ease-out htmx-swapping:pointer-events-none htmx-swapping:opacity-0"
 
 let private formRowClass = "flex flex-col gap-3 sm:flex-row sm:items-start"
 
@@ -266,7 +271,8 @@ let todoRow (todo: Todo) (error: string option) : XmlNode =
             attr "hx-delete" $"/todos/{id}"
             attr "hx-confirm" "Delete this todo?"
             _hxTarget $"#todo-{id}"
-            _hxSwap "outerHTML"
+            // Wait 1 s before removing the row, so it can fade out (see rowClass).
+            _hxSwap "outerHTML swap:1s"
             attr "aria-label" "Delete"
         ] [ icon "ri-delete-bin-line"; str "Delete" ]
 

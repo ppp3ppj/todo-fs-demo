@@ -111,6 +111,27 @@ The toggle in the top-right corner switches between daisyUI's `light` and `dark`
 }
 ```
 
+## Loading states
+
+`assets/app.css` defines Tailwind variants for the state classes htmx adds, like Phoenix's `phx-click-loading:` variants:
+
+| Variant | Applies while | Phoenix equivalent |
+|---|---|---|
+| `htmx-request:` | an htmx request is in flight (class is on the element that made the request: button, form or input) | `phx-click-loading:`, `phx-submit-loading:`, `phx-change-loading:` |
+| `htmx-swapping:` | the target's old content is being swapped out | |
+| `htmx-settling:` | the swapped-in content is settling | |
+| `htmx-added:` | new content was just inserted (one tick) | |
+
+Each variant matches the element itself or any descendant of it. Example (see the demo button in `Views.fs`): dim the button and swap an icon for a spinner while loading:
+
+```fsharp
+button [ _class "btn btn-primary htmx-request:opacity-70 htmx-request:pointer-events-none"; _hxGet "/todos/slow" ] [
+    iconWith "ri-refresh-line" "size-4 htmx-request:hidden"
+    iconWith "ri-loader-4-line" "size-4 hidden htmx-request:inline-block animate-spin"
+    str "Load slow data"
+]
+```
+
 ## Troubleshooting
 
 | Problem | Fix |

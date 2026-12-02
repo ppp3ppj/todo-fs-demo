@@ -60,15 +60,19 @@ let slowDemoResult (now: DateTime) =
 
 /// Sample htmx button to try the topbar loading bar: the server waits 1.5 s
 /// (longer than the topbar's 400 ms show delay) before answering.
+/// While the request runs htmx adds `htmx-request` to the button, which the
+/// `htmx-request:` variants (see assets/app.css) use to show a spinner and
+/// dim the button, like Phoenix's `phx-click-loading:` variants.
 let private loadingBarDemo =
     div [ _class "flex items-center gap-4 p-4" ] [
         button [
-            _class "btn btn-primary"
+            _class "btn btn-primary htmx-request:pointer-events-none htmx-request:opacity-70"
             _hxGet "/todos/slow"
             _hxTarget "#demo-result"
             _hxSwap "outerHTML"
         ] [
-            icon "ri-refresh-line"
+            iconWith "ri-refresh-line" "size-4 htmx-request:hidden"
+            iconWith "ri-loader-4-line" "size-4 hidden htmx-request:inline-block motion-safe:animate-spin"
             str "Load slow data"
         ]
         p [ _id "demo-result"; _class "text-base-content/60" ] [

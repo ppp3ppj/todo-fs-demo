@@ -78,3 +78,15 @@
   --depth: 1;
   --noise: 0;
 }
+/* Add variants based on htmx classes (the htmx equivalent of Phoenix's
+   phx-click-loading / phx-submit-loading / phx-change-loading).
+   htmx puts `htmx-request` on whichever element made the request (button, form
+   or input), so one variant covers all three. */
+@custom-variant htmx-request (.htmx-request&, .htmx-request &);
+@custom-variant htmx-swapping (.htmx-swapping&, .htmx-swapping &);
+@custom-variant htmx-settling (.htmx-settling&, .htmx-settling &);
+@custom-variant htmx-added (.htmx-added&, .htmx-added &);
+
+/* Make Tailwind's `dark:` variant follow the theme toggle (data-theme="dark" on
+   <html>, set by theme-change) instead of the OS prefers-color-scheme setting. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));

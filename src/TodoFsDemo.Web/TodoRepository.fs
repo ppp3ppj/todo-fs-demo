@@ -108,11 +108,15 @@ let listAll (conn: IDbConnection) : Result<Todo list, string> =
 /// - `dueFrom` / `dueTo`: the due date is on or after / on or before that day (both inclusive).
 ///   Due dates are stored as ISO text, so comparing the text compares the dates; `dueTo` is
 ///   "before the start of the next day" so a due time on that day still matches.
+/// - `statuses`: the stored status is one of these ("pending", "in_progress", "done",
+///   "cancelled"); an empty list means any status. They are sent as query parameters
+///   (Dapper expands the list), never pasted into the SQL.
 let search
     (conn: IDbConnection)
     (term: string)
     (dueFrom: DateTime option)
     (dueTo: DateTime option)
+    (statuses: string list)
     : Result<Todo list, string> =
     let pattern =
         if String.IsNullOrEmpty term then
@@ -123,13 +127,21 @@ let search
     let fromIso = dueFrom |> Option.map (fun d -> toIso d.Date) |> Option.toObj
     let beforeIso = dueTo |> Option.map (fun d -> toIso (d.Date.AddDays 1.0)) |> Option.toObj
 
+    // Only add the status clause when there is something to match: an empty list in
+    // `IN ()` is not valid SQL.
+    let statusClause = if List.isEmpty statuses then "" else "AND status IN @Statuses"
+
     conn.Query<TodoRow>(
         $"""SELECT {selectColumns} FROM todos
             WHERE (@Pattern IS NULL OR title LIKE @Pattern ESCAPE '!')
               AND (@DueFrom IS NULL OR due >= @DueFrom)
               AND (@DueBefore IS NULL OR due < @DueBefore)
+              {statusClause}
             ORDER BY id""",
-        {| Pattern = pattern; DueFrom = fromIso; DueBefore = beforeIso |}
+        {| Pattern = pattern
+           DueFrom = fromIso
+           DueBefore = beforeIso
+           Statuses = List.toArray statuses |}
     )
     |> Seq.map toDomain
     |> collect

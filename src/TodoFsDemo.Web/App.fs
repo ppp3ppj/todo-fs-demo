@@ -105,8 +105,40 @@ let private filterDate (text: string) : DateTime option =
     | Ok date -> Some date
     | Error _ -> None
 
+/// The statuses ticked in the filter bar. Only known values are kept (the list is also
+/// what the checkboxes offer), and duplicates are dropped.
+let private filterStatuses (values: seq<string>) : string list =
+    let known = Views.statusOptions |> List.map fst
+
+    values
+    |> Seq.toList
+    |> List.filter (fun value -> List.contains value known)
+    |> List.distinct
+
+/// True when a filter of the filter bar was on when the request was sent. The filter form's
+/// fields travel with every todo request (`hx-include` in Views), so a handler can tell.
+let private filtersActive (form: IFormCollection) : bool =
+    form["q"].ToString().Trim() <> ""
+    || (filterDate (form["from"].ToString())).IsSome
+    || (filterDate (form["to"].ToString())).IsSome
+    || not (List.isEmpty (filterStatuses (form["status"] :> seq<string>)))
+
+/// Wraps the answer to a successful change: if a filter is on, it also tells the filter bar
+/// (`HX-Trigger-After-Swap`, after the row was swapped) to search again, so the list matches
+/// the filter again. Without a filter nothing extra is sent and the list is not reloaded.
+let private refreshFilter (form: IFormCollection) (answer: HttpHandler) : HttpHandler =
+    if filtersActive form then
+        setHttpHeader "HX-Trigger-After-Swap" "todos-changed" >=> answer
+    else
+        answer
+
 /// What the filters were, for the "no todos match ..." line.
-let private describeFilters (term: string) (dueFrom: DateTime option) (dueTo: DateTime option) : string =
+let private describeFilters
+    (term: string)
+    (dueFrom: DateTime option)
+    (dueTo: DateTime option)
+    (statuses: string list)
+    : string =
     [ if term <> "" then
           yield $"\"{term}\""
       match dueFrom with
@@ -114,7 +146,14 @@ let private describeFilters (term: string) (dueFrom: DateTime option) (dueTo: Da
       | None -> ()
       match dueTo with
       | Some date -> yield $"due until {Views.dateText date}"
-      | None -> () ]
+      | None -> ()
+      if not (List.isEmpty statuses) then
+          let labels =
+              Views.statusOptions
+              |> List.filter (fun (value, _) -> List.contains value statuses)
+              |> List.map snd
+
+          yield "status " + String.concat " or " labels ]
     |> String.concat ", "
 
 /// GET /todos/search?q=...&from=...&to=...: the rows matching the title text and the due
@@ -129,21 +168,27 @@ let searchTodos : HttpHandler =
         let term = (query "q").Trim().[..99]
         let dueFrom = filterDate (query "from")
         let dueTo = filterDate (query "to")
+        let statuses = filterStatuses (ctx.Request.Query["status"] :> seq<string>)
 
         let todos =
-            withDb ctx (fun conn -> TodoRepository.search conn term dueFrom dueTo |> orFail)
+            withDb ctx (fun conn -> TodoRepository.search conn term dueFrom dueTo statuses |> orFail)
+
+        let anyFilter = term <> "" || dueFrom.IsSome || dueTo.IsSome || not (List.isEmpty statuses)
 
         let rows =
             match todos with
-            | [] when term <> "" || dueFrom.IsSome || dueTo.IsSome ->
-                [ Views.noMatches (describeFilters term dueFrom dueTo) ]
+            | [] when anyFilter -> [ Views.noMatches (describeFilters term dueFrom dueTo statuses) ]
             | _ -> todos |> List.map (fun todo -> Views.todoRow todo None)
 
-        // The badge on the Filters button (out-of-band) shows how many date filters are on,
-        // so an active filter is visible even while the dropdown is closed.
-        let activeDateFilters = [ dueFrom; dueTo ] |> List.filter Option.isSome |> List.length
+        // The badge on the Filters button (out-of-band) shows how many filters of the dropdown
+        // are on (each date, and the status group as one), so an active filter is visible
+        // even while the dropdown is closed.
+        let activeFilters =
+            [ dueFrom.IsSome; dueTo.IsSome; not (List.isEmpty statuses) ]
+            |> List.filter id
+            |> List.length
 
-        fragments (rows @ [ Views.filterBadge activeDateFilters ]) next ctx
+        fragments (rows @ [ Views.filterBadge activeFilters ]) next ctx
 
 /// POST /todos/validate/title: inline validation, answers with the title field.
 let validateTitleField : HttpHandler =
@@ -176,7 +221,8 @@ let createTodo : HttpHandler =
                     withDb ctx (fun conn ->
                         TodoRepository.insert conn (create (TodoId 0) title due |> orFail))
 
-                return! fragments [ Views.todoRow stored None; Views.freshAddFormOob DateTime.Today ] next ctx
+                let answer = fragments [ Views.todoRow stored None; Views.freshAddFormOob DateTime.Today ]
+                return! refreshFilter form answer next ctx
             | Error(values, errors) ->
                 let refuse =
                     setHttpHeader "HX-Retarget" "#add-form"
@@ -206,6 +252,7 @@ let private transition (change: IFormCollection -> Todo -> Result<Todo, string>)
 
             match outcome with
             | None -> return! notFound next ctx
+            | Some(todo, None) -> return! refreshFilter form (fragment (Views.todoRow todo None)) next ctx
             | Some(todo, error) -> return! fragment (Views.todoRow todo error) next ctx
         }
 
@@ -234,23 +281,25 @@ let private updateTodo (id: int) : HttpHandler =
         task {
             let! form = readForm ctx
 
-            let node =
+            // The row to show, and whether the edit was saved.
+            let outcome =
                 withDb ctx (fun conn ->
                     match TodoRepository.tryGet conn (TodoId id) |> orFail with
                     | None -> None
                     | Some todo ->
                         match validateForm form with
-                        | Error(values, errors) -> Some(Views.todoEditRow todo values errors)
+                        | Error(values, errors) -> Some(Views.todoEditRow todo values errors, false)
                         | Ok(title, due) ->
                             match edit title due todo with
                             | Ok changed ->
                                 TodoRepository.update conn changed |> ignore
-                                Some(Views.todoRow changed None)
-                            | Error message -> Some(Views.todoRow todo (Some message)))
+                                Some(Views.todoRow changed None, true)
+                            | Error message -> Some(Views.todoRow todo (Some message), false))
 
-            match node with
+            match outcome with
             | None -> return! notFound next ctx
-            | Some row -> return! fragment row next ctx
+            | Some(row, true) -> return! refreshFilter form (fragment row) next ctx
+            | Some(row, false) -> return! fragment row next ctx
         }
 
 /// DELETE /todos/{id}: an empty 200 makes htmx replace the row with nothing.

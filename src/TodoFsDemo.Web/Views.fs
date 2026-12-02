@@ -121,6 +121,8 @@ let private addFormWith (extra: XmlAttribute list) (values: FormValues) (errors:
         yield _hxPost "/todos"
         yield _hxTarget "#todo-list"
         yield _hxSwap "beforeend"
+        // Send the filter bar's fields too, so the server knows whether a filter is on.
+        yield attr "hx-include" "#filter-form"
         yield! extra
     ] [
         titleField "add" values.TitleText errors.TitleError
@@ -340,15 +342,24 @@ let private loadingBarDemo =
 ///   (a reset button) reload the full list once the fields are empty.
 /// - `hx-sync="this:replace"` aborts a request still in flight when a newer one starts.
 /// - `hx-indicator` puts `htmx-request` on the spinner, which the `htmx-request:` variants show.
-/// How many date filters are set, shown on the Filters button while its panel is closed.
+/// The statuses a todo can be filtered by: (value sent in the query, label shown).
+/// The values are the ones stored in the database's `status` column.
+let statusOptions : (string * string) list =
+    [ "pending", "Pending"
+      "in_progress", "In progress"
+      "done", "Done"
+      "cancelled", "Cancelled" ]
+
+/// How many filters are set in the dropdown (each date, and the status group as one),
+/// shown on the Filters button while its panel is closed.
 /// Every search answer also carries one of these (`hx-swap-oob` makes htmx swap it in
 /// place of the current badge, outside the normal target), so it stays up to date.
-let filterBadge (activeDateFilters: int) : XmlNode =
+let filterBadge (activeFilters: int) : XmlNode =
     span [
         _id "filter-badge"
-        _class (if activeDateFilters > 0 then "badge badge-primary badge-sm" else "hidden")
+        _class (if activeFilters > 0 then "badge badge-primary badge-sm" else "hidden")
         attr "hx-swap-oob" "true"
-    ] [ str (string activeDateFilters) ]
+    ] [ str (string activeFilters) ]
 
 /// The layout: the search box is always visible; the due date range lives in a daisyUI
 /// dropdown (a <details> element, so no JavaScript) behind a "Filters" button. The dropdown
@@ -358,7 +369,10 @@ let private filterBar =
         _id "filter-form"
         _class "flex items-center gap-2"
         _hxGet "/todos/search"
-        attr "hx-trigger" "input delay:300ms, submit, reset delay:50ms"
+        // `todos-changed` is sent by the server (HX-Trigger-After-Swap) after a todo was added,
+        // edited, started, completed or cancelled while a filter is on: the list is searched
+        // again, so a todo that no longer matches (or a new one that does not) leaves the list.
+        attr "hx-trigger" "input delay:300ms, submit, reset delay:50ms, todos-changed from:body"
         _hxTarget "#todo-list"
         _hxSwap "innerHTML"
         attr "hx-sync" "this:replace"
@@ -396,6 +410,15 @@ let private filterBar =
                     span [ _class "label" ] [ str "To" ]
                     input [ _type "date"; _name "to"; attr "aria-label" "Due until" ]
                 ]
+                p [ _class "text-sm font-medium" ] [ str "Status" ]
+                // Several can be ticked; none ticked means "any status".
+                div [ _class "grid grid-cols-2 gap-2" ] [
+                    for value, text in statusOptions ->
+                        label [ _class "flex cursor-pointer items-center gap-2 text-sm" ] [
+                            input [ _type "checkbox"; _name "status"; _value value; _class "checkbox checkbox-sm" ]
+                            str text
+                        ]
+                ]
                 button [ _type "reset"; _class "btn btn-ghost btn-sm self-end" ] [
                     icon "ri-close-line"
                     str "Clear"
@@ -418,7 +441,9 @@ let todosPage (todos: Todo list) (today: DateTime) =
             addForm { TitleText = ""; DueText = dateText today } noErrors
             filterBar
             // `peer` + `peer-empty:` shows the hint only while the list has no items.
-            ul [ _id "todo-list"; _class "peer flex flex-col gap-3" ] [
+            // `hx-include` is inherited: every row button/form also sends the filter bar's fields
+            // (q, from, to, status), which is how the server knows a filter is on.
+            ul [ _id "todo-list"; _class "peer flex flex-col gap-3"; attr "hx-include" "#filter-form" ] [
                 for todo in todos -> todoRow todo None
             ]
             p [ _class "hidden text-base-content/60 peer-empty:block" ] [ str "No todos yet. Add one above." ]

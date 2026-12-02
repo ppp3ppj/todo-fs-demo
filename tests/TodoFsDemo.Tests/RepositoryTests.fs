@@ -83,10 +83,10 @@ let ``search finds titles containing the text, in insertion order`` () =
     for title in [ "Buy milk"; "Write slides"; "Milk the cow"; "Call mum" ] do
         TodoRepository.insert conn (newTodo title) |> ignore
 
-    test <@ titles (TodoRepository.search conn "milk" None None) = [ "Buy milk"; "Milk the cow" ] @>
-    test <@ titles (TodoRepository.search conn "zzz" None None) = [] @>
+    test <@ titles (TodoRepository.search conn "milk" None None []) = [ "Buy milk"; "Milk the cow" ] @>
+    test <@ titles (TodoRepository.search conn "zzz" None None []) = [] @>
     // No filters at all returns everything.
-    test <@ titles (TodoRepository.search conn "" None None) = [ "Buy milk"; "Write slides"; "Milk the cow"; "Call mum" ] @>
+    test <@ titles (TodoRepository.search conn "" None None []) = [ "Buy milk"; "Write slides"; "Milk the cow"; "Call mum" ] @>
 
 [<Fact>]
 let ``search treats percent and underscore as plain characters`` () =
@@ -95,8 +95,8 @@ let ``search treats percent and underscore as plain characters`` () =
     for title in [ "100% done"; "plain"; "a_b"; "axb" ] do
         TodoRepository.insert conn (newTodo title) |> ignore
 
-    test <@ titles (TodoRepository.search conn "%" None None) = [ "100% done" ] @>
-    test <@ titles (TodoRepository.search conn "a_b" None None) = [ "a_b" ] @>
+    test <@ titles (TodoRepository.search conn "%" None None []) = [ "100% done" ] @>
+    test <@ titles (TodoRepository.search conn "a_b" None None []) = [ "a_b" ] @>
 
 [<Fact>]
 let ``search works with Thai text`` () =
@@ -105,7 +105,7 @@ let ``search works with Thai text`` () =
     for title in [ "ซื้อนม"; "เขียนสไลด์" ] do
         TodoRepository.insert conn (newTodo title) |> ignore
 
-    test <@ titles (TodoRepository.search conn "นม" None None) = [ "ซื้อนม" ] @>
+    test <@ titles (TodoRepository.search conn "นม" None None []) = [ "ซื้อนม" ] @>
 
 [<Fact>]
 let ``search filters by due date range, both ends inclusive`` () =
@@ -115,7 +115,7 @@ let ``search filters by due date range, both ends inclusive`` () =
         TodoRepository.insert conn { newTodo title with Due = DateTime(2026, 12, day) } |> ignore
 
     let dec day = Some(DateTime(2026, 12, day))
-    let range from until = titles (TodoRepository.search conn "" from until)
+    let range from until = titles (TodoRepository.search conn "" from until [])
 
     test <@ range (dec 2) (dec 7) = [ "B" ] @>
     test <@ range (dec 5) None = [ "B"; "C" ] @>
@@ -131,8 +131,41 @@ let ``search combines the title text with the date range`` () =
     for title, day in [ "Buy milk", 1; "Buy bread", 5; "Milk the cow", 10 ] do
         TodoRepository.insert conn { newTodo title with Due = DateTime(2026, 12, day) } |> ignore
 
-    test <@ titles (TodoRepository.search conn "milk" (Some(DateTime(2026, 12, 2))) None) = [ "Milk the cow" ] @>
-    test <@ titles (TodoRepository.search conn "buy" None (Some(DateTime(2026, 12, 5)))) = [ "Buy milk"; "Buy bread" ] @>
+    test <@ titles (TodoRepository.search conn "milk" (Some(DateTime(2026, 12, 2))) None []) = [ "Milk the cow" ] @>
+    test <@ titles (TodoRepository.search conn "buy" None (Some(DateTime(2026, 12, 5))) []) = [ "Buy milk"; "Buy bread" ] @>
+
+[<Fact>]
+let ``search filters by one or several statuses`` () =
+    use conn = freshDb ()
+
+    let withStatus title status =
+        TodoRepository.insert conn { newTodo title with Status = status } |> ignore
+
+    withStatus "Plan" Pending
+    withStatus "Build" (InProgress now)
+    withStatus "Ship" (Done now)
+    withStatus "Drop" (Cancelled "no longer needed")
+
+    let byStatus statuses = titles (TodoRepository.search conn "" None None statuses)
+
+    test <@ byStatus [ "done" ] = [ "Ship" ] @>
+    test <@ byStatus [ "pending"; "in_progress" ] = [ "Plan"; "Build" ] @>
+    test <@ byStatus [ "cancelled" ] = [ "Drop" ] @>
+    test <@ byStatus [] = [ "Plan"; "Build"; "Ship"; "Drop" ] @>
+    test <@ byStatus [ "bogus" ] = [] @>
+
+[<Fact>]
+let ``search combines status with the title text and the date range`` () =
+    use conn = freshDb ()
+
+    TodoRepository.insert conn { newTodo "Buy milk" with Due = DateTime(2026, 12, 1); Status = Done now } |> ignore
+    TodoRepository.insert conn { newTodo "Buy bread" with Due = DateTime(2026, 12, 8) } |> ignore
+    TodoRepository.insert conn { newTodo "Milk run" with Due = DateTime(2026, 12, 9) } |> ignore
+
+    let pending = [ "pending" ]
+    test <@ titles (TodoRepository.search conn "milk" None None pending) = [ "Milk run" ] @>
+    test <@ titles (TodoRepository.search conn "" (Some(DateTime(2026, 12, 5))) None pending) = [ "Buy bread"; "Milk run" ] @>
+    test <@ titles (TodoRepository.search conn "buy" None None pending) = [ "Buy bread" ] @>
 
 [<Fact>]
 let ``migrate applies once and is a no-op the second time`` () =

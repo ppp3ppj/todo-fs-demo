@@ -68,7 +68,25 @@ let ``the date range sits in a Filters dropdown inside the form`` () =
     test <@ html.IndexOf "name=\"from\"" < formEnd @>
 
 [<Fact>]
-let ``the filter badge shows the number of active date filters`` () =
+let ``the dropdown offers one checkbox per status, with the stored values`` () =
+    let html = RenderView.AsString.htmlNode (Views.todosPage [] (DateTime(2026, 12, 2)))
+
+    for value in [ "pending"; "in_progress"; "done"; "cancelled" ] do
+        test <@ html |> has $"name=\"status\" value=\"{value}\"" @>
+
+    test <@ html |> has "type=\"checkbox\"" @>
+    test <@ Views.statusOptions |> List.map fst = [ "pending"; "in_progress"; "done"; "cancelled" ] @>
+
+[<Fact>]
+let ``changes re-run the filter and send the filter fields with them`` () =
+    let html = RenderView.AsString.htmlNode (Views.todosPage [] (DateTime(2026, 12, 2)))
+    // The filter form searches again when the server says a todo changed...
+    test <@ html |> has "todos-changed from:body" @>
+    // ...and the list (rows) and the add form send the filter fields along with their requests.
+    test <@ (html.Split "hx-include=\"#filter-form\"").Length - 1 = 2 @>
+
+[<Fact>]
+let ``the filter badge shows the number of active filters`` () =
     let off = RenderView.AsString.htmlNode (Views.filterBadge 0)
     let on = RenderView.AsString.htmlNode (Views.filterBadge 2)
     test <@ off |> has "hidden" && not (off |> has "badge-primary") @>

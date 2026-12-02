@@ -1,5 +1,6 @@
 open System
 open Microsoft.AspNetCore.Builder
+open Microsoft.Extensions.Configuration
 open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.Hosting
 open Giraffe
@@ -33,8 +34,26 @@ let main args =
                 |> ignore)
             |> ignore
 
+            // SQLite file location. Override on a server with the environment variable
+            // ConnectionStrings__Todo (e.g. "Data Source=/data/todo.db").
+            let connectionString = builder.Configuration.GetConnectionString "Todo"
+
+            if String.IsNullOrWhiteSpace connectionString then
+                failwith "ConnectionStrings:Todo is not configured (see appsettings.json)"
+
+            builder.Services.AddSingleton<Db.Settings>({ Db.Settings.ConnectionString = connectionString })
+            |> ignore
+
             builder.Services.AddGiraffe() |> ignore
             let app = builder.Build()
+
+            let applied = Db.initialize connectionString
+
+            Log.Information(
+                "Database {DataSource} is ready ({Applied} migration(s) applied)",
+                Db.dataSource connectionString,
+                applied
+            )
 
             app.UseStaticFiles() |> ignore
             // After static files, so css/js requests are not logged.

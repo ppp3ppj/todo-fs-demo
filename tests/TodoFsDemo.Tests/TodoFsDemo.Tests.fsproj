@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="Tests.fs" />
     <Compile Include="DomainTests.fs" />
+    <Compile Include="RepositoryTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

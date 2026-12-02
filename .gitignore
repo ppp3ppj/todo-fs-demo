@@ -298,6 +298,12 @@ src/TodoFsDemo.Web/wwwroot/js/
 src/TodoFsDemo.Web/wwwroot/css/
 src/TodoFsDemo.Web/wwwroot/fonts/
 
+# SQLite database files (created at runtime)
+src/TodoFsDemo.Web/data/
+*.db
+*.db-wal
+*.db-shm
+
 # Visual Studio 6 build log
 *.plg
 

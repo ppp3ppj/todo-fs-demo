@@ -6,6 +6,8 @@
 
   <ItemGroup>
     <Compile Include="Domain.fs" />
+    <Compile Include="Db.fs" />
+    <Compile Include="TodoRepository.fs" />
     <Compile Include="Components.fs" />
     <Compile Include="Views.fs" />
     <Compile Include="App.fs" />
@@ -13,9 +15,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- SQL migrations are embedded in the assembly (applied at startup by Db.migrate).
+         LogicalName keeps the resource name equal to the file name, e.g. "001_create_todos.sql". -->
+    <EmbeddedResource Include="Migrations/*.sql" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.100" />
     <PackageReference Include="Giraffe" Version="8.3.0" />
     <PackageReference Include="Giraffe.ViewEngine" Version="1.4.0" />
     <PackageReference Include="Giraffe.ViewEngine.Htmx" Version="4.0.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
   </ItemGroup>
 

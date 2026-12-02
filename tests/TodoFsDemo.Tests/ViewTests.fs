@@ -163,6 +163,15 @@ let ``every todo can be deleted`` () =
         test <@ render (todoWith status) None |> has "hx-delete=\"/todos/7\"" @>
 
 [<Fact>]
+let ``delete asks for confirmation in a modal, not the browser dialog`` () =
+    for status in [ Pending; InProgress at; Done at; Cancelled "x" ] do
+        let html = render (todoWith status) None
+        test <@ html |> has "for=\"delete-7\"" @>
+        test <@ html |> has "id=\"delete-7\"" && html |> has "modal-toggle" @>
+        test <@ html |> has "Confirm delete" @>
+        test <@ not (html |> has "hx-confirm") @>
+
+[<Fact>]
 let ``deleting waits for the row to fade out`` () =
     let html = render (todoWith Pending) None
     test <@ html |> has "hx-swap=\"outerHTML swap:1s\"" @>

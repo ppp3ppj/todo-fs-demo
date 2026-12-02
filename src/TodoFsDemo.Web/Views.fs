@@ -230,6 +230,33 @@ let private cancelModal (todoId: int) =
           label [ _class "modal-backdrop"; _for modalId ] [ str "Close" ]
       ] ]
 
+/// daisyUI modal (checkbox method) that asks before a todo is deleted. The Delete label
+/// opens it; only the confirm button sends the DELETE request. The row fades out
+/// while htmx waits (see rowClass), then it is removed.
+let private deleteModal (todoId: int) (title: string) =
+    let modalId = $"delete-{todoId}"
+
+    [ input [ _type "checkbox"; _id modalId; _class "modal-toggle" ]
+      div [ _class "modal"; attr "role" "dialog" ] [
+          div [ _class "modal-box" ] [
+              h3 [ _class "text-lg font-bold" ] [ str "Delete this todo?" ]
+              p [ _class "mt-4 font-medium break-words" ] [ str title ]
+              p [ _class "mt-1 text-sm text-base-content/60" ] [ str "This cannot be undone." ]
+              div [ _class "modal-action" ] [
+                  label [ _for modalId; _class "btn" ] [ str "Close" ]
+                  button [
+                      _type "button"
+                      _class "btn btn-error"
+                      attr "hx-delete" $"/todos/{todoId}"
+                      _hxTarget $"#todo-{todoId}"
+                      // Wait 1 s before removing the row, so it can fade out (see rowClass).
+                      _hxSwap "outerHTML swap:1s"
+                  ] [ str "Confirm delete" ]
+              ]
+          ]
+          label [ _class "modal-backdrop"; _for modalId ] [ str "Close" ]
+      ] ]
+
 /// One todo as a list item. Only the actions the domain allows are shown;
 /// `error` is a message from a rule that refused an action (e.g. a stale page).
 /// This is also the fragment the todo endpoints send back to htmx.
@@ -267,16 +294,10 @@ let todoRow (todo: Todo) (error: string option) : XmlNode =
             []
 
     let deleteButton =
-        button [
-            _type "button"
-            _class "btn btn-sm btn-ghost ml-auto"
-            attr "hx-delete" $"/todos/{id}"
-            attr "hx-confirm" "Delete this todo?"
-            _hxTarget $"#todo-{id}"
-            // Wait 1 s before removing the row, so it can fade out (see rowClass).
-            _hxSwap "outerHTML swap:1s"
-            attr "aria-label" "Delete"
-        ] [ icon "ri-delete-bin-line"; str "Delete" ]
+        label [ _for $"delete-{id}"; _class "btn btn-sm btn-ghost ml-auto" ] [
+            icon "ri-delete-bin-line"
+            str "Delete"
+        ]
 
     let details =
         [ yield p [ _class "font-medium break-words" ] [ str todo.Title ]
@@ -300,6 +321,7 @@ let todoRow (todo: Todo) (error: string option) : XmlNode =
         ]
         yield! errorLine
         yield! (if isOpen then cancelModal id else [])
+        yield! deleteModal id todo.Title
     ]
 
 /// Fragment returned by the slow demo endpoint (swapped in by htmx).

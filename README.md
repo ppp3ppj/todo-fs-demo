@@ -92,6 +92,26 @@ tests/TodoFsDemo.Tests/             # xUnit + FsCheck tests for the domain
 
 F# compiles files in the order listed in `TodoFsDemo.Web.fsproj`: `Domain.fs`, `Db.fs`, `TodoRepository.fs`, `Components.fs`, `Views.fs`, `App.fs`, `Program.fs`. A file can only use code from files above it, so add new files in dependency order.
 
+## The Todo page
+
+`/todos` lists, adds and changes todos stored in SQLite. Everything is plain HTML from the server; htmx swaps the parts that change, so there is no page reload.
+
+| Route | What it does | Answer |
+|---|---|---|
+| `GET /todos` | the page (add form + list) | full page |
+| `POST /todos` (`title`, `due`) | add a todo | the new row, or a message for `#add-error` |
+| `POST /todos/{id}/start` | Pending -> In progress | the updated row |
+| `POST /todos/{id}/complete` | In progress -> Done | the updated row |
+| `POST /todos/{id}/cancel` (`reason`) | cancel with a required reason (daisyUI modal) | the updated row |
+| `DELETE /todos/{id}` | delete | empty (the row disappears) |
+| `GET /todos/slow` | loading-bar demo | a small fragment |
+
+- The rules live in `Domain.fs` (for example, only a Pending todo can be started). A row only shows the buttons the rules allow; if a stale page still sends a refused action, the row comes back with the rule's message.
+- Views are plain functions in `Views.fs` (`todoRow`, `todosPage`), handlers are in `App.fs`. An unknown id answers 404 (htmx shows nothing for it).
+- Start/complete times use the server's local time (`DateTime.Now`). On a server running in UTC they will show UTC.
+- There is no CSRF protection yet because there is no login. Add ASP.NET Core antiforgery before putting this behind authentication.
+- New Tailwind/daisyUI classes only exist in the F# files, so run `bun run build:css` after adding classes.
+
 ## Using icons
 
 ```fsharp

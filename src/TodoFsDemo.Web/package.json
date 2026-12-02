@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun run build:js && bun run build:css && bun run build:icons",
-    "build:icons": "bun scripts/copy-remixicon.js",
+    "build": "bun run build:js && bun run build:css",
     "build:js": "bun build assets/app.js --outdir wwwroot/js --minify",
     "build:css": "postcss assets/app.css -o wwwroot/css/app.css",
     "watch:js": "bun build assets/app.js --outdir wwwroot/js --watch",

@@ -3,17 +3,11 @@ module Views
 open Giraffe.ViewEngine
 open Giraffe.ViewEngine.Htmx
 open Domain
+open Components
 
-// Remix Icon glyphs for the theme toggle (font loaded from /vendor/remixicon).
-let private lightIcon =
-    i [ _class "ri-sun-line swap-off text-3xl"
-        attr "role" "img"
-        attr "aria-label" "light" ] []
-
-let private darkIcon =
-    i [ _class "ri-moon-line swap-on text-3xl"
-        attr "role" "img"
-        attr "aria-label" "dark" ] []
+// Icons for the theme toggle; swap-off shows when unchecked, swap-on when checked.
+let private lightIcon = iconWith "ri-sun-line" "swap-off size-8"
+let private darkIcon = iconWith "ri-moon-line" "swap-on size-8"
 
 /// daisyUI theme-controller using the swap component. The hidden checkbox
 /// holds the state; `data-set-theme` lets theme-change persist the choice in
@@ -36,7 +30,6 @@ let layout (content: XmlNode list) =
         head [] [
             title [] [ str "TodoFsDemo" ]
             link [ _rel "stylesheet"; _href "/css/app.css" ]
-            link [ _rel "stylesheet"; _href "/vendor/remixicon/remixicon.css" ]
             script [ _src "/js/app.js" ] []
         ]
         body [] [
